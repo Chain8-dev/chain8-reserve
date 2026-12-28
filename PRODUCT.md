@@ -26,4 +26,4 @@ The daily per-asset reserve assessment: pinned exposure, custodian valuations, b
 
 ## Full documentation
 
-See [architecture](README.md), [detailed design](DESIGN.md), [business requirements](BUSINESS.md) and the [security model](SECURITY.md). The [settlement integrity design](https://github.com/Chain8-dev/chain8/blob/main/design/settlement-integrity.md) defines the backing and close rules.
+See [architecture](https://github.com/Chain8-dev/chain8-reserve/blob/main/README.md), [detailed design](DESIGN.md), [business requirements](BUSINESS.md) and the [security model](SECURITY.md). The [settlement integrity design](https://github.com/Chain8-dev/chain8/blob/main/design/settlement-integrity.md) defines the backing and close rules.

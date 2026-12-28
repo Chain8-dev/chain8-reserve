@@ -523,7 +523,7 @@ pub fn page_definition(page: &str) -> Option<AdminUiPage> {
     get,
     path = "/v1/admin/overview",
     responses(
-        (status = 200, description = "Reserve posture counters", body = serde_json::Value),
+        (status = 200, description = "Reserve posture counters", body = Vec<serde_json::Value>),
         (status = 403, description = "Caller lacks a chain8:reserve read scope")
     ),
     security(("chain8:reserve:checks:read" = [])),
@@ -583,7 +583,7 @@ pub async fn admin_overview(
     get,
     path = "/v1/admin/closes",
     responses(
-        (status = 200, description = "Close rows", body = serde_json::Value),
+        (status = 200, description = "Close rows", body = Vec<serde_json::Value>),
         (status = 403, description = "Caller lacks a chain8:reserve read scope")
     ),
     security(("chain8:reserve:checks:read" = [])),
@@ -639,7 +639,7 @@ pub async fn admin_closes(
     get,
     path = "/v1/admin/valuations",
     responses(
-        (status = 200, description = "Valuation rows", body = serde_json::Value),
+        (status = 200, description = "Valuation rows", body = Vec<serde_json::Value>),
         (status = 403, description = "Caller lacks a chain8:reserve read scope")
     ),
     security(("chain8:reserve:checks:read" = [])),
@@ -696,7 +696,7 @@ pub async fn admin_valuations(
     get,
     path = "/v1/admin/attestations",
     responses(
-        (status = 200, description = "Attestation rows", body = serde_json::Value),
+        (status = 200, description = "Attestation rows", body = Vec<serde_json::Value>),
         (status = 403, description = "Caller lacks a chain8:reserve read scope")
     ),
     security(("chain8:reserve:attestations:read" = [])),
@@ -752,7 +752,7 @@ pub async fn admin_attestations(
     get,
     path = "/v1/admin/classes",
     responses(
-        (status = 200, description = "Reserve class rows", body = serde_json::Value),
+        (status = 200, description = "Reserve class rows", body = Vec<serde_json::Value>),
         (status = 403, description = "Caller lacks a chain8:reserve read scope")
     ),
     security(("chain8:reserve:checks:read" = [])),
@@ -843,7 +843,7 @@ pub async fn admin_seed_classes(
     get,
     path = "/v1/admin/settings",
     responses(
-        (status = 200, description = "Reserve posture rows", body = serde_json::Value),
+        (status = 200, description = "Reserve posture rows", body = Vec<serde_json::Value>),
         (status = 403, description = "Caller lacks a chain8:reserve read scope")
     ),
     security(("chain8:reserve:checks:read" = [])),
