@@ -1,0 +1,179 @@
+// SPDX-FileCopyrightText: Copyright Logically Magic Inc. <hello@logicallymagic.com>
+// SPDX-FileCopyrightText: Copyright Hamid Jahanzad <Hamid@Jahanzad.com>
+// SPDX-FileCopyrightText: Copyright Contributors to the Chain8:Reserve
+// SPDX-License-Identifier: Apache-2.0
+
+//! Deployment reserve-class profile (`DESIGN.md` §3 - configuration).
+//!
+//! The eligible reserve classes of an asset are registry rows, not code. A
+//! deployment loads its profile from this service's embedded seed file through
+//! the operator surface; a second jurisdiction or a second asset is another
+//! profile row, never a release.
+//!
+//! The seed file is data: [`SEED_PROFILE`] is compiled in so an operator can
+//! apply it from a fresh environment with no file on disk, and the apply is
+//! idempotent so an operator's later edits survive a re-seed.
+
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// The embedded deployment profile (asset ids and their reserve classes).
+pub const SEED_PROFILE: &str = include_str!("../seed/profile.json");
+
+/// One reserve class in the deployment profile.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct SeedClass {
+    /// Class identifier, unique per asset.
+    pub class_id: i64,
+    /// Stable class code.
+    pub code: String,
+    /// Human-readable label.
+    pub label: String,
+    /// Whether the class counts toward the asset's par coverage.
+    #[serde(default = "default_eligible")]
+    pub eligible: bool,
+}
+
+fn default_eligible() -> bool {
+    true
+}
+
+/// One asset's reserve classes in the deployment profile.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct SeedAsset {
+    /// Asset identifier the classes belong to.
+    pub asset_id: i64,
+    /// Asset code, for the operator's reference only.
+    #[serde(default)]
+    pub code: String,
+    /// The asset's reserve classes.
+    pub classes: Vec<SeedClass>,
+}
+
+/// The deployment reserve profile.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct SeedProfile {
+    /// Assets and their classes.
+    pub assets: Vec<SeedAsset>,
+}
+
+/// Parse the embedded deployment profile.
+///
+/// # Errors
+/// Returns a message when the embedded profile is not a valid profile.
+pub fn profile() -> Result<SeedProfile, String> {
+    parse(SEED_PROFILE)
+}
+
+/// Parse one profile document.
+///
+/// # Errors
+/// Returns a message when the document does not decode, or when two classes of
+/// one asset share an id or a code.
+pub fn parse(json: &str) -> Result<SeedProfile, String> {
+    let profile: SeedProfile =
+        serde_json::from_str(json).map_err(|error| format!("invalid reserve profile: {error}"))?;
+    for asset in &profile.assets {
+        if asset.asset_id <= 0 {
+            return Err("reserve profile: asset_id must be positive".into());
+        }
+        let mut ids = std::collections::BTreeSet::new();
+        let mut codes = std::collections::BTreeSet::new();
+        for class in &asset.classes {
+            if class.class_id <= 0 {
+                return Err(format!(
+                    "reserve profile: asset {} has a non-positive class_id",
+                    asset.asset_id
+                ));
+            }
+            if class.code.trim().is_empty() || class.label.trim().is_empty() {
+                return Err(format!(
+                    "reserve profile: asset {} class {} needs a code and a label",
+                    asset.asset_id, class.class_id
+                ));
+            }
+            if !ids.insert(class.class_id) || !codes.insert(class.code.as_str()) {
+                return Err(format!(
+                    "reserve profile: asset {} repeats a class id or code",
+                    asset.asset_id
+                ));
+            }
+        }
+        if asset.classes.is_empty() {
+            return Err(format!(
+                "reserve profile: asset {} names no reserve classes",
+                asset.asset_id
+            ));
+        }
+    }
+    if profile.assets.is_empty() {
+        return Err("reserve profile: no assets".into());
+    }
+    Ok(profile)
+}
+
+/// Apply one profile to an env's reserve class registry. Idempotent: a class
+/// already present is left untouched, so an operator's edits are not reset.
+///
+/// # Errors
+/// Returns the database error text when an insert fails.
+pub async fn apply(
+    pool: &sqlx::PgPool,
+    env_id: Uuid,
+    profile: &SeedProfile,
+) -> Result<usize, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT sentin8_set_tenant_context($1)")
+        .bind(env_id)
+        .execute(&mut *tx)
+        .await?;
+    let mut inserted = 0usize;
+    for asset in &profile.assets {
+        for class in &asset.classes {
+            inserted += sqlx::query(
+                "INSERT INTO reserve.classes \
+                 (env_id, asset_id, class_id, code, label, eligible) \
+                 VALUES ($1, $2, $3, $4, $5, $6) \
+                 ON CONFLICT (env_id, asset_id, class_id) DO NOTHING",
+            )
+            .bind(env_id)
+            .bind(asset.asset_id)
+            .bind(class.class_id)
+            .bind(class.code.trim())
+            .bind(class.label.trim())
+            .bind(class.eligible)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected() as usize;
+        }
+    }
+    tx.commit().await?;
+    Ok(inserted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_embedded_profile_parses() {
+        let profile = profile().expect("embedded profile is valid");
+        assert!(!profile.assets.is_empty());
+        assert!(profile.assets.iter().all(|a| !a.classes.is_empty()));
+    }
+
+    #[test]
+    fn duplicate_class_ids_are_refused() {
+        let json = r#"{"assets":[{"asset_id":1,"classes":[
+            {"class_id":1,"code":"a","label":"A"},
+            {"class_id":1,"code":"b","label":"B"}
+        ]}]}"#;
+        assert!(parse(json).is_err());
+    }
+
+    #[test]
+    fn an_asset_without_classes_is_refused() {
+        let json = r#"{"assets":[{"asset_id":1,"classes":[]}]}"#;
+        assert!(parse(json).is_err());
+    }
+}

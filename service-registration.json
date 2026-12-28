@@ -1,0 +1,13 @@
+{
+  "vertical": "chain8",
+  "services": [
+    {
+      "service_type": "chain8:reserve",
+      "telemetry_property": {
+        "slug": "reserve",
+        "name": "Chain8:Reserve Telemetry"
+      },
+      "exposure": "internal"
+    }
+  ]
+}

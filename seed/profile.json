@@ -1,0 +1,34 @@
+{
+  "assets": [
+    {
+      "asset_id": 1,
+      "code": "CAD8",
+      "classes": [
+        {
+          "class_id": 1,
+          "code": "demand-deposits",
+          "label": "Demand deposits",
+          "eligible": true
+        },
+        {
+          "class_id": 2,
+          "code": "government-debt-le-3m",
+          "label": "Debt securities issued by a government maturing in three months or less",
+          "eligible": true
+        },
+        {
+          "class_id": 3,
+          "code": "money-market-funds",
+          "label": "Money-market funds invested in the reference currency or in eligible assets",
+          "eligible": true
+        },
+        {
+          "class_id": 4,
+          "code": "reverse-repos-1d",
+          "label": "Assets acquired under one-business-day reverse repurchase agreements",
+          "eligible": true
+        }
+      ]
+    }
+  ]
+}
