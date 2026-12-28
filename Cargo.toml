@@ -21,7 +21,7 @@ name = "chain8_reserve"
 path = "src/lib.rs"
 
 [dependencies]
-sentin8 = { git = "https://github.com/Sentin8/sentin8-sdk", tag = "sdk-v1.0.10" }
+sentin8 = { git = "https://github.com/Sentin8/sentin8-sdk", tag = "sdk-v1.0.14" }
 axum = { version = "0.8", features = ["macros"] }
 tokio = { version = "1", features = ["full", "macros", "rt-multi-thread"] }
 serde = { version = "1", features = ["derive"] }
