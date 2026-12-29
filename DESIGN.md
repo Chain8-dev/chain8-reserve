@@ -124,7 +124,7 @@ The enrolled service also serves the operator surface (SDUI,
 
 | Route | Gate and behavior |
 |---|---|
-| `GET /v1/admin/ui/{page}` | Any reserve read scope. SDUI page definition for `overview`, `closes`, `valuations`, `classes`, `attestations`, `valuations/new`, `attestations/new` or `settings`; an unknown page returns 404 |
+| `GET /v1/admin/ui/{*page}` | Any reserve read scope. SDUI page definition for `overview`, `closes`, `valuations`, `classes`, `attestations`, `valuations/new`, `attestations/new` or `settings`; an unknown page returns 404. The route is a wildcard so nested two-segment page routes resolve |
 | `GET /v1/admin/overview` | `chain8:reserve:checks:read`. Reserve posture counters: pinned closes, covered/breached/incomplete verdicts and attestations |
 | `GET /v1/admin/closes`, `GET /v1/admin/valuations` | `chain8:reserve:checks:read`. Pinned closes and recorded valuations with eligible value, verdict, shortfall and headroom |
 | `GET /v1/admin/attestations` | `chain8:reserve:attestations:read`. Attestation rows with evidence reference, hex digest and credential reference; the credential value is never stored |

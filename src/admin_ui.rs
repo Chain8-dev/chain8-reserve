@@ -240,7 +240,10 @@ pub async fn get_admin_ui(
     Path(page): Path<String>,
 ) -> Result<Json<AdminUiResponse>, (StatusCode, String)> {
     let _ = authorize_any(&state, &headers, READ_SCOPES).await?;
-    let Some(def) = page_definition(&page) else {
+    // The route is a wildcard (`/v1/admin/ui/{*page}`) so nested page routes
+    // such as `valuations/new` resolve; the capture carries a leading slash.
+    let page = page.trim_start_matches('/');
+    let Some(def) = page_definition(page) else {
         return Err((
             StatusCode::NOT_FOUND,
             format!("Unknown admin UI page: {page}"),
