@@ -23,13 +23,13 @@ static OPENAPI_DUMP: fn() -> serde_json::Value = || {
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Immutable asset-specific valuation scope. Day is a calendar ordinal.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Scope {
     pub environment: u64,
     pub asset: u64,
     pub day: u32,
     pub cutoff: u64,
-    pub currency: [u8; 3],
+    pub currency: String,
     pub account: u64,
 }
 
@@ -41,6 +41,9 @@ pub struct Pin {
     pub root: [u8; 32],
     pub supply: u64,
     pub par: u64,
+    /// The backing basis the required-reserve test is computed on:
+    /// `par`, `nav` or `quantity` (`design/asset-types.md` section 3.1).
+    pub basis: String,
     pub reserved: u64,
     pub eligible_classes: BTreeSet<u64>,
 }
@@ -89,7 +92,7 @@ pub struct Close {
 impl Close {
     /// Bind all subsequent attempts to this finalized height and state root.
     pub fn new(pin: Pin) -> Result<Self, Error> {
-        let scope = pin.scope;
+        let scope = pin.scope.clone();
         if [
             scope.environment,
             scope.asset,
@@ -101,12 +104,19 @@ impl Close {
         .contains(&0)
             || scope.day == 0
             || pin.root == [0; 32]
-            || !scope.currency.iter().all(u8::is_ascii_uppercase)
+            || scope.currency.len() < 3
+            || !scope.currency.bytes().all(|b| b.is_ascii_uppercase())
+            || !matches!(pin.basis.as_str(), "par" | "nav" | "quantity")
             || pin.eligible_classes.is_empty()
             || pin.eligible_classes.contains(&0)
         {
             return Err(Error::Invalid);
         }
+        // The required reserve is supply times the pinned per-unit value on the
+        // asset's declared backing basis; the pinned value is that basis value
+        // (a stablecoin's par, a fund's NAV, a commodity's spot price), so the
+        // arithmetic is the same for every type and only the declared value
+        // moves (`design/asset-types.md` section 3.1).
         let required = pin.supply.checked_mul(pin.par).ok_or(Error::Overflow)?;
         required.checked_add(pin.reserved).ok_or(Error::Overflow)?;
         Ok(Self {
@@ -185,13 +195,14 @@ mod tests {
                 asset,
                 day: 12,
                 cutoff: 100,
-                currency: *b"CAD",
+                currency: "CAD".into(),
                 account: asset,
             },
             height: 8,
             root: [3; 32],
             supply: 50,
             par: 2,
+            basis: "par".into(),
             reserved: 20,
             eligible_classes: BTreeSet::from([1]),
         }
@@ -240,7 +251,7 @@ mod tests {
             ..original.clone()
         };
         assert_eq!(
-            close.record(&changed, evidence(original.scope, 1, 200)),
+            close.record(&changed, evidence(original.scope.clone(), 1, 200)),
             Err(Error::Conflict)
         );
         assert_eq!(
@@ -249,7 +260,7 @@ mod tests {
                 evidence(
                     Scope {
                         cutoff: 101,
-                        ..original.scope
+                        ..original.scope.clone()
                     },
                     1,
                     200
@@ -260,17 +271,17 @@ mod tests {
         assert_eq!(close.verdict(), Verdict::Incomplete);
         for _ in 0..2 {
             assert_eq!(
-                close.record(&original, evidence(original.scope, 1, 120)),
+                close.record(&original, evidence(original.scope.clone(), 1, 120)),
                 Ok(Verdict::Covered { headroom: 0 })
             );
         }
         assert_eq!(close.history().len(), 1);
         assert_eq!(
-            close.record(&original, evidence(original.scope, 2, 90)),
+            close.record(&original, evidence(original.scope.clone(), 2, 90)),
             Ok(Verdict::Breached { shortfall: 10 })
         );
         assert_eq!(
-            close.record(&original, evidence(original.scope, 1, 120)),
+            close.record(&original, evidence(original.scope.clone(), 1, 120)),
             Err(Error::Stale)
         );
         assert_eq!(close.history().len(), 2);
@@ -282,17 +293,17 @@ mod tests {
         let second = pin(2);
         let mut close = Close::new(first.clone()).unwrap();
         assert_eq!(
-            close.record(&first, evidence(second.scope, 1, 500)),
+            close.record(&first, evidence(second.scope.clone(), 1, 500)),
             Err(Error::Conflict)
         );
         assert_eq!(
-            close.record(&first, evidence(first.scope, 1, 99)),
+            close.record(&first, evidence(first.scope.clone(), 1, 99)),
             Ok(Verdict::Breached { shortfall: 1 })
         );
         assert_eq!(
             Close::new(second.clone())
                 .unwrap()
-                .record(&second, evidence(second.scope, 1, 500)),
+                .record(&second, evidence(second.scope.clone(), 1, 500)),
             Ok(Verdict::Covered { headroom: 380 })
         );
         assert_eq!(close.verdict(), Verdict::Breached { shortfall: 1 });
@@ -316,14 +327,49 @@ mod tests {
         // Position 1 is class 1 and unencumbered; positions 2 and 3 are class 1
         // encumbered and class 2 unencumbered, so only position 1 counts.
         assert_eq!(
-            close.record(&only_class_one, evidence(only_class_one.scope, 1, 99)),
+            close.record(
+                &only_class_one,
+                evidence(only_class_one.scope.clone(), 1, 99)
+            ),
             Ok(Verdict::Breached { shortfall: 1 })
         );
         // A pin whose eligible set excludes class 2 still ignores a class-2
         // position: value 100 in an ineligible class leaves the shortfall.
         assert_eq!(
-            close.record(&only_class_one, evidence(only_class_one.scope, 2, 99)),
+            close.record(
+                &only_class_one,
+                evidence(only_class_one.scope.clone(), 2, 99)
+            ),
             Ok(Verdict::Breached { shortfall: 1 })
         );
+    }
+
+    #[test]
+    fn the_backing_basis_is_declared_and_validated() {
+        // The required reserve is supply times the pinned per-unit value on the
+        // declared backing basis; the basis must be one of the declared values.
+        for basis in ["par", "nav", "quantity"] {
+            let pin = Pin {
+                basis: basis.into(),
+                ..pin(1)
+            };
+            let mut close = Close::new(pin.clone()).unwrap();
+            // supply 50 * par 2 = 100 required, +20 reserved = 120; value 120
+            // covers, value 119 breaches.
+            assert_eq!(
+                close.record(&pin, evidence(pin.scope.clone(), 1, 120)),
+                Ok(Verdict::Covered { headroom: 0 }),
+                "basis {basis} covers at exactly the requirement"
+            );
+        }
+        for basis in ["", "spot", "NAV"] {
+            assert!(matches!(
+                Close::new(Pin {
+                    basis: basis.into(),
+                    ..pin(1)
+                }),
+                Err(Error::Invalid)
+            ));
+        }
     }
 }

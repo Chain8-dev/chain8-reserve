@@ -264,9 +264,9 @@ pub fn page_definition(page: &str) -> Option<AdminUiPage> {
                     "Reserve backing",
                     "Chain8:Reserve keeps the qualified custodian positions per asset, pins the \
                  immutable close for an asset-day from the finalized day close, and derives \
-                 the daily par verdict: the reserve must equal or exceed the par value of \
-                 that asset's outstanding supply. No asset's surplus offsets another's \
-                 shortfall.",
+                 the daily backing verdict: the reserve must equal or exceed the outstanding \
+                 supply on the asset's backing basis (par for a stablecoin, net asset value or \
+                 spot value for another type). No asset's surplus offsets another's shortfall.",
                 ))
                 .widget(table(
                     vec![col("metric", "Metric", true), col("value", "Value", true)],
@@ -279,9 +279,10 @@ pub fn page_definition(page: &str) -> Option<AdminUiPage> {
             AdminPage::new("Pinned Closes")
                 .widget(card(
                     "Immutable closes",
-                    "A close pins supply, par, reserved claims, cutoff instant, custody account \
-                 and the 32-byte state root at one finalized block height. An identical \
-                 replay is accepted; different facts under the same asset-day are refused.",
+                    "A close pins supply, the per-unit value on the asset's backing basis, \
+                 reserved claims, cutoff instant, custody account and the 32-byte state root \
+                 at one finalized block height. An identical replay is accepted; different \
+                 facts under the same asset-day are refused.",
                 ))
                 .widget(table(
                     vec![
@@ -291,6 +292,7 @@ pub fn page_definition(page: &str) -> Option<AdminUiPage> {
                         col("height", "Height", true),
                         col("supply", "Supply", true),
                         col("par", "Par", true),
+                        col("backing_basis", "Basis", true),
                         col("reserved", "Reserved", true),
                         col("cutoff", "Cutoff", true),
                     ],
@@ -603,7 +605,8 @@ pub async fn admin_closes(
         .await
         .map_err(|_| db_err())?;
     let rows = sqlx::query(
-        "SELECT asset_id, day, cutoff, currency, account_id, height, supply, par, reserved \
+        "SELECT asset_id, day, cutoff, currency, account_id, height, supply, par, \
+                backing_basis, reserved \
          FROM reserve.closes WHERE env_id = $1 ORDER BY day DESC, asset_id LIMIT 200",
     )
     .bind(env_id)
@@ -626,6 +629,7 @@ pub async fn admin_closes(
                 "height": row.get::<i64, _>("height"),
                 "supply": row.get::<i64, _>("supply"),
                 "par": row.get::<i64, _>("par"),
+                "backing_basis": row.get::<String, _>("backing_basis"),
                 "reserved": row.get::<i64, _>("reserved"),
             })
         })

@@ -239,7 +239,7 @@ pub async fn record_valuation(
         .await
         .map_err(err_db)?;
     let close = sqlx::query(
-        "SELECT supply, par, reserved, eligible_classes FROM reserve.closes \
+        "SELECT supply, par, backing_basis, reserved, eligible_classes FROM reserve.closes \
          WHERE env_id = $1 AND asset_id = $2 AND day = $3 FOR UPDATE",
     )
     .bind(a.env_id())
@@ -251,6 +251,13 @@ pub async fn record_valuation(
     .ok_or_else(|| (StatusCode::NOT_FOUND, "close not found".into()))?;
     let supply: i64 = close.get("supply");
     let par: i64 = close.get("par");
+    let basis: String = close.get("backing_basis");
+    if !matches!(basis.as_str(), "par" | "nav" | "quantity") {
+        return Err((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "close carries an unknown backing basis".into(),
+        ));
+    }
     let reserved: i64 = close.get("reserved");
     let classes: Vec<i64> = close.get("eligible_classes");
     // A position must name one of the asset's registered classes. An unknown
@@ -281,6 +288,8 @@ pub async fn record_valuation(
         .filter(|position| !position.encumbered && classes.contains(&position.asset_class))
         .map(|position| position.value)
         .sum();
+    // The required reserve is supply times the pinned per-unit value on the
+    // asset's declared backing basis (`design/asset-types.md` section 3.1).
     let required = supply
         .checked_mul(par)
         .ok_or_else(|| (StatusCode::UNPROCESSABLE_ENTITY, "overflow".into()))?;
@@ -378,7 +387,7 @@ pub struct PinCloseRequest {
     pub day: i32,
     /// Cutoff instant.
     pub cutoff: i64,
-    /// Three-letter currency.
+    /// Reference currency code, uppercase letters.
     pub currency: String,
     /// Custody account identifier.
     pub account_id: i64,
@@ -388,10 +397,17 @@ pub struct PinCloseRequest {
     pub state_root: String,
     /// Supply at the close.
     pub supply: i64,
-    /// Par value.
+    /// Per-unit value on the asset's backing basis.
     pub par: i64,
+    /// Backing basis: `par`, `nav` or `quantity`. Defaults to `par`.
+    #[serde(default = "default_basis")]
+    pub basis: String,
     /// Reserved claims.
     pub reserved: i64,
+}
+
+fn default_basis() -> String {
+    "par".into()
 }
 
 /// Pin the immutable close from a finalized node day-close.
@@ -445,10 +461,23 @@ pub async fn pin_close(
                 .into(),
         ));
     }
+    let basis = body.basis.trim();
+    if !matches!(basis, "par" | "nav" | "quantity") {
+        return Err((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "basis must be par, nav or quantity".into(),
+        ));
+    }
+    if body.currency.len() < 3 || !body.currency.bytes().all(|b| b.is_ascii_uppercase()) {
+        return Err((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "currency must be at least three uppercase letters".into(),
+        ));
+    }
     let inserted = sqlx::query(
         "INSERT INTO reserve.closes \
-         (env_id, asset_id, day, cutoff, currency, account_id, height, state_root, supply, par, reserved, eligible_classes) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) \
+         (env_id, asset_id, day, cutoff, currency, account_id, height, state_root, supply, par, backing_basis, reserved, eligible_classes) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) \
          ON CONFLICT (env_id, asset_id, day) DO NOTHING",
     )
     .bind(a.env_id())
@@ -461,6 +490,7 @@ pub async fn pin_close(
     .bind(&root)
     .bind(body.supply)
     .bind(body.par)
+    .bind(basis)
     .bind(body.reserved)
     .bind(&eligible_classes)
     .execute(&mut *conn)
@@ -468,7 +498,7 @@ pub async fn pin_close(
     .map_err(err_db)?;
     if inserted.rows_affected() == 0 {
         let existing = sqlx::query(
-            "SELECT height, supply, par, reserved FROM reserve.closes \
+            "SELECT height, supply, par, basis, reserved FROM reserve.closes \
              WHERE env_id = $1 AND asset_id = $2 AND day = $3",
         )
         .bind(a.env_id())
@@ -480,6 +510,7 @@ pub async fn pin_close(
         let same = existing.get::<i64, _>("height") == body.height
             && existing.get::<i64, _>("supply") == body.supply
             && existing.get::<i64, _>("par") == body.par
+            && existing.get::<String, _>("backing_basis") == basis
             && existing.get::<i64, _>("reserved") == body.reserved;
         conn.commit().await.map_err(err_db)?;
         if !same {

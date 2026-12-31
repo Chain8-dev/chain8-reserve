@@ -55,7 +55,7 @@ sequenceDiagram
     end
 ```
 
-Scope identifiers, day, cutoff, height, par and root must be nonzero. Currency consists of uppercase letters. The eligible class set cannot contain zero. Both circulating par and circulating par plus reserved debt must fit the amount type. The `par` is the per-unit value on the asset's backing basis: par for a stablecoin, net asset value or spot value for another asset type ([asset types](https://github.com/Chain8-dev/chain8/blob/main/design/asset-types.md)).
+Scope identifiers, day, cutoff, height, par and root must be nonzero. Currency consists of uppercase letters. The backing basis on a pinned close is one of `par`, `nav` or `quantity`. The eligible class set cannot contain zero. Both circulating par and circulating par plus reserved debt must fit the amount type. The `par` is the per-unit value on the asset's backing basis: par for a stablecoin, net asset value or spot value for another asset type ([asset types](https://github.com/Chain8-dev/chain8/blob/main/design/asset-types.md)).
 
 ```mermaid
 sequenceDiagram
@@ -99,8 +99,9 @@ values in its own `reserve` schema, with tenant isolation on every table:
 
 | Table | Purpose and visibility |
 |---|---|
+| `reserve.asset_types` | The asset-type rule row per `(env_id, asset_id)`: the type name, backing basis, redemption basis, mint evidence, income class and denomination the mechanism reads; env-scoped. The deployment profile seeds the classified types; an asset type is a row, not a code path |
 | `reserve.classes` | An asset's reserve classes as named rows per `(env_id, asset_id, class_id)`: code, label and whether the class counts toward par coverage; env-scoped. The asset's eligible class set is derived from these rows, never sent by a caller |
-| `reserve.closes` | Pinned exposure per `(env_id, asset_id, day)`: cutoff, currency, custody account, block height and root, supply, par, reserved claims and the eligible class list derived at pin time from `reserve.classes` |
+| `reserve.closes` | Pinned exposure per `(env_id, asset_id, day)`: cutoff, currency, custody account, block height and root, supply, par (the per-unit value on the backing basis), backing basis, reserved claims and the eligible class list derived at pin time from `reserve.classes` |
 | `reserve.positions` | Custodian positions for one evidence version: class, value and encumbered flag; env-scoped |
 | `reserve.valuations` | Accepted valuation revisions per `(asset_id, day)` with version, evidence, eligible value, verdict, shortfall and headroom; unique per `(asset_id, day, evidence)` |
 | `reserve.par_checks` | Recorded outcome per asset-day-version for audit and event alignment |
@@ -115,7 +116,7 @@ values in its own `reserve` schema, with tenant isolation on every table:
 | `GET /v1/par-checks?asset_id=&day=` | `chain8:reserve:checks:read`. Returns the latest accepted verdict, or `incomplete` with version zero when no valuation exists |
 | `POST /v1/valuations` | `chain8:reserve:checks:write`. Locks the close row, recomputes eligible value from unencumbered positions in the close's eligible class set, derives shortfall or headroom, and inserts the valuation; a duplicate version returns 409. A position naming a class the asset has not registered is refused |
 | `GET /v1/attestations/latest?asset_id=&day=` | `chain8:reserve:attestations:read`. Returns the latest evidence reference, credential reference and digest |
-| `POST /v1/closes` | `chain8:reserve:checks:write`. Pins the immutable close for an asset-day from a finalized node close: cutoff, currency, account, height, 32-byte state root, supply, par and reserved claims. The eligible class list is read from `reserve.classes`; an asset with no eligible class returns 422. An identical replay is accepted; different facts under the same asset-day return 409 |
+| `POST /v1/closes` | `chain8:reserve:checks:write`. Pins the immutable close for an asset-day from a finalized node close: cutoff, currency, account, height, 32-byte state root, supply, the per-unit value on the backing basis and the backing basis (`par`, `nav` or `quantity`), and reserved claims. The eligible class list is read from `reserve.classes`; an asset with no eligible class returns 422. An identical replay is accepted; different facts under the same asset-day return 409 |
 | `POST /v1/attestations` | `chain8:reserve:checks:write`. Records a custodian attestation digest and credential reference; the credential value is never stored |
 | `POST /v1/internal/schedules/run` | `chain8:reserve:schedules:write`. Internal Cron proxy-back entry for the daily per-asset par check; reports incomplete closes for the tenant |
 

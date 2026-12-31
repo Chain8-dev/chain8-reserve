@@ -8,17 +8,33 @@
 
 CREATE SCHEMA IF NOT EXISTS reserve;
 
+CREATE TABLE IF NOT EXISTS reserve.asset_types (
+    env_id              UUID NOT NULL,
+    asset_id            BIGINT NOT NULL,
+    asset_type          TEXT NOT NULL,
+    backing_basis       TEXT NOT NULL CHECK (backing_basis IN ('par', 'nav', 'quantity')),
+    redemption_basis    TEXT NOT NULL CHECK (redemption_basis IN ('par', 'nav', 'in_kind', 'none')),
+    mint_evidence       TEXT NOT NULL CHECK (mint_evidence IN ('fiat_posting', 'subscription', 'custody_attestation', 'in_kind_deposit')),
+    income_allowed      BOOLEAN NOT NULL DEFAULT false,
+    decimals            INTEGER NOT NULL CHECK (decimals BETWEEN 0 AND 18),
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (env_id, asset_id)
+);
+
 CREATE TABLE IF NOT EXISTS reserve.closes (
     env_id          UUID NOT NULL,
     asset_id        BIGINT NOT NULL,
     day             INTEGER NOT NULL CHECK (day > 0),
     cutoff          BIGINT NOT NULL CHECK (cutoff > 0),
-    currency        CHAR(3) NOT NULL,
+    currency        TEXT NOT NULL CHECK (char_length(currency) >= 3 AND currency = upper(currency)),
     account_id      BIGINT NOT NULL,
     height          BIGINT NOT NULL CHECK (height > 0),
     state_root      BYTEA NOT NULL CHECK (octet_length(state_root) = 32),
     supply          BIGINT NOT NULL CHECK (supply >= 0),
     par             BIGINT NOT NULL CHECK (par > 0),
+    backing_basis   TEXT NOT NULL DEFAULT 'par'
+                    CHECK (backing_basis IN ('par', 'nav', 'quantity')),
     reserved        BIGINT NOT NULL CHECK (reserved >= 0),
     eligible_classes BIGINT[] NOT NULL,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -92,6 +108,12 @@ CREATE TABLE IF NOT EXISTS reserve.attestations (
     fetched_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (env_id, attestation_id)
 );
+
+ALTER TABLE reserve.asset_types ENABLE ROW LEVEL SECURITY;
+ALTER TABLE reserve.asset_types FORCE ROW LEVEL SECURITY;
+CREATE POLICY reserve_asset_types_tenant ON reserve.asset_types
+    USING (sentin8_context_initialized() AND env_id = sentin8_current_env_id())
+    WITH CHECK (sentin8_context_initialized() AND env_id = sentin8_current_env_id());
 
 ALTER TABLE reserve.classes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE reserve.classes FORCE ROW LEVEL SECURITY;

@@ -3,6 +3,12 @@
     {
       "asset_id": 1,
       "code": "CAD8",
+      "asset_type": "stablecoin",
+      "backing_basis": "par",
+      "redemption_basis": "par",
+      "mint_evidence": "fiat_posting",
+      "income_allowed": false,
+      "decimals": 0,
       "classes": [
         {
           "class_id": 1,

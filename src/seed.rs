@@ -46,8 +46,39 @@ pub struct SeedAsset {
     /// Asset code, for the operator's reference only.
     #[serde(default)]
     pub code: String,
+    /// The asset type: the rule-profile row the mechanism reads.
+    #[serde(default = "default_type")]
+    pub asset_type: String,
+    /// Backing basis: `par`, `nav` or `quantity`.
+    #[serde(default = "default_basis")]
+    pub backing_basis: String,
+    /// Redemption basis: `par`, `nav`, `in_kind` or `none`.
+    #[serde(default = "default_basis")]
+    pub redemption_basis: String,
+    /// Mint evidence: `fiat_posting`, `subscription`, `custody_attestation`
+    /// or `in_kind_deposit`.
+    #[serde(default = "default_evidence")]
+    pub mint_evidence: String,
+    /// Whether an issuer-declared distribution is permitted.
+    #[serde(default)]
+    pub income_allowed: bool,
+    /// Unit denomination (0..18).
+    #[serde(default)]
+    pub decimals: i64,
     /// The asset's reserve classes.
     pub classes: Vec<SeedClass>,
+}
+
+fn default_type() -> String {
+    "stablecoin".into()
+}
+
+fn default_basis() -> String {
+    "par".into()
+}
+
+fn default_evidence() -> String {
+    "fiat_posting".into()
 }
 
 /// The deployment reserve profile.
@@ -76,6 +107,42 @@ pub fn parse(json: &str) -> Result<SeedProfile, String> {
     for asset in &profile.assets {
         if asset.asset_id <= 0 {
             return Err("reserve profile: asset_id must be positive".into());
+        }
+        if asset.asset_type.trim().is_empty() {
+            return Err(format!(
+                "reserve profile: asset {} needs an asset type",
+                asset.asset_id
+            ));
+        }
+        if !matches!(asset.backing_basis.as_str(), "par" | "nav" | "quantity") {
+            return Err(format!(
+                "reserve profile: asset {} backing basis must be par, nav or quantity",
+                asset.asset_id
+            ));
+        }
+        if !matches!(
+            asset.redemption_basis.as_str(),
+            "par" | "nav" | "in_kind" | "none"
+        ) {
+            return Err(format!(
+                "reserve profile: asset {} redemption basis must be par, nav, in_kind or none",
+                asset.asset_id
+            ));
+        }
+        if !matches!(
+            asset.mint_evidence.as_str(),
+            "fiat_posting" | "subscription" | "custody_attestation" | "in_kind_deposit"
+        ) {
+            return Err(format!(
+                "reserve profile: asset {} mint evidence is not a declared kind",
+                asset.asset_id
+            ));
+        }
+        if !(0..=18).contains(&asset.decimals) {
+            return Err(format!(
+                "reserve profile: asset {} decimals must be between 0 and 18",
+                asset.asset_id
+            ));
         }
         let mut ids = std::collections::BTreeSet::new();
         let mut codes = std::collections::BTreeSet::new();
@@ -129,6 +196,22 @@ pub async fn apply(
         .await?;
     let mut inserted = 0usize;
     for asset in &profile.assets {
+        sqlx::query(
+            "INSERT INTO reserve.asset_types \
+             (env_id, asset_id, asset_type, backing_basis, redemption_basis, mint_evidence, income_allowed, decimals) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
+             ON CONFLICT (env_id, asset_id) DO NOTHING",
+        )
+        .bind(env_id)
+        .bind(asset.asset_id)
+        .bind(asset.asset_type.trim())
+        .bind(&asset.backing_basis)
+        .bind(&asset.redemption_basis)
+        .bind(&asset.mint_evidence)
+        .bind(asset.income_allowed)
+        .bind(asset.decimals)
+        .execute(&mut *tx)
+        .await?;
         for class in &asset.classes {
             inserted += sqlx::query(
                 "INSERT INTO reserve.classes \
