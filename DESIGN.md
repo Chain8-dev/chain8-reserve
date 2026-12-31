@@ -55,7 +55,7 @@ sequenceDiagram
     end
 ```
 
-Scope identifiers, day, cutoff, height, par and root must be nonzero. Currency consists of uppercase letters. The eligible class set cannot contain zero. Both circulating par and circulating par plus reserved debt must fit the amount type.
+Scope identifiers, day, cutoff, height, par and root must be nonzero. Currency consists of uppercase letters. The eligible class set cannot contain zero. Both circulating par and circulating par plus reserved debt must fit the amount type. The `par` is the per-unit value on the asset's backing basis: par for a stablecoin, net asset value or spot value for another asset type ([asset types](https://github.com/Chain8-dev/chain8/blob/main/design/asset-types.md)).
 
 ```mermaid
 sequenceDiagram
