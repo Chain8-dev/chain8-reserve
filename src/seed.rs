@@ -259,4 +259,60 @@ mod tests {
         let json = r#"{"assets":[{"asset_id":1,"classes":[]}]}"#;
         assert!(parse(json).is_err());
     }
+
+    fn asset_json(overrides: &str) -> String {
+        format!(
+            r#"{{"assets":[{{"asset_id":1,"asset_type":"stablecoin","backing_basis":"par",
+                "redemption_basis":"par","mint_evidence":"fiat_posting",{overrides}
+                "classes":[{{"class_id":1,"code":"a","label":"A"}}]}}]}}"#
+        )
+    }
+
+    #[test]
+    fn the_embedded_profile_carries_the_stablecoin_type_rule() {
+        let profile = profile().expect("embedded profile is valid");
+        let row = &profile.assets[0];
+        assert_eq!(row.asset_type, "stablecoin");
+        assert_eq!(row.backing_basis, "par");
+        assert_eq!(row.redemption_basis, "par");
+        assert_eq!(row.mint_evidence, "fiat_posting");
+        assert!(!row.income_allowed);
+        assert_eq!(row.decimals, 0);
+    }
+
+    #[test]
+    fn a_profile_with_an_unknown_type_basis_is_refused() {
+        for overrides in [r#""decimals":19,"#, r#""asset_type":"","#] {
+            assert!(
+                parse(&asset_json(overrides)).is_err(),
+                "{overrides} is refused"
+            );
+        }
+        // The basis fields themselves are checked against the declared values.
+        for (field, value) in [
+            ("backing_basis", "spot"),
+            ("redemption_basis", "at_maturity"),
+            ("mint_evidence", "posting"),
+        ] {
+            let json = format!(
+                r#"{{"assets":[{{"asset_id":1,"{field}":"{value}","classes":[
+                    {{"class_id":1,"code":"a","label":"A"}}]}}]}}"#
+            );
+            assert!(parse(&json).is_err(), "{field}={value} is refused");
+        }
+    }
+
+    #[test]
+    fn an_asset_row_defaults_to_the_stablecoin_type_rule() {
+        let json = r#"{"assets":[{"asset_id":1,"classes":[
+            {"class_id":1,"code":"a","label":"A"}]}]}"#;
+        let profile = parse(json).expect("a row without type fields parses");
+        let row = &profile.assets[0];
+        assert_eq!(row.asset_type, "stablecoin");
+        assert_eq!(row.backing_basis, "par");
+        assert_eq!(row.redemption_basis, "par");
+        assert_eq!(row.mint_evidence, "fiat_posting");
+        assert!(!row.income_allowed);
+        assert_eq!(row.decimals, 0);
+    }
 }
