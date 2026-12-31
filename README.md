@@ -103,7 +103,7 @@ documents the schema, routes, registration and recovery behavior.
   Only unencumbered positions in the asset's eligible class set count. The
   stricter rule avoids counting a pledged or ineligible holding.
 - **No cross-asset netting over a pooled reserve view.** A surplus for one
-  stablecoin cannot cover another's shortfall. Each asset carries its own
+  asset cannot cover another's shortfall. Each asset carries its own
   reserve account and assessment.
 - **Rejected:** treating missing evidence as zero or covered, using the next
   close as a substitute height, accepting a statement for another cutoff,
@@ -113,15 +113,16 @@ documents the schema, routes, registration and recovery behavior.
 
 - Scope identifiers, day, cutoff, height, par and root must be nonzero;
   currency is uppercase and the eligible class set is non-empty.
-- Circulating par and circulating par plus reserved claims must fit the amount
+- The required backing (supply times the pinned per-unit value on the asset's
+  declared backing basis) and that plus reserved claims must fit the amount
   type. A valuation with no positions is a valid zero-eligible valuation, not
   an automatic pass.
 - Identical latest evidence returns the prior verdict without appending. A
   lower or equal version is stale, and reuse of an evidence identity under a
   different valuation is a conflict.
-- Shortfall equals circulating par minus eligible value when below par.
-  Headroom equals excess over circulating par minus reserved claims, floored at
-  zero.
+- Shortfall equals the required backing minus eligible value when below it.
+  Headroom equals excess over the required backing minus reserved claims,
+  floored at zero.
 - `history` is read-only; a correction never rewrites the pin or an earlier
   revision.
 - No unsafe blocks are present.
